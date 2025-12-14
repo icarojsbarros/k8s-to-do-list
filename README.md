@@ -17,17 +17,17 @@ O projeto utiliza uma arquitetura de **Microsserviços Stateless**, onde uma apl
 
 ```mermaid
 graph LR
-    User(Usuário / Browser) -->|HTTP :3000| ServiceNode[Service: node-app-service]
+    User["Usuário / Browser"] -->|"HTTP :3000"| ServiceNode["Service node-app-service"]
 
-    subgraph Cluster Kubernetes
-        ServiceNode -->|Load Balance| PodApp1[Pod: Node App (Réplica 1)]
-        ServiceNode -->|Load Balance| PodApp2[Pod: Node App (Réplica 2)]
+    subgraph Cluster["Cluster Kubernetes"]
+        ServiceNode -->|"Load Balance"| PodApp1["Pod Node App - Replica 1"]
+        ServiceNode -->|"Load Balance"| PodApp2["Pod Node App - Replica 2"]
 
-        PodApp1 -->|TCP :27017| ServiceMongo[Service: mongo-service]
-        PodApp2 -->|TCP :27017| ServiceMongo
+        PodApp1 -->|"TCP :27017"| ServiceMongo["Service mongo-service"]
+        PodApp2 -->|"TCP :27017"| ServiceMongo
 
-        ServiceMongo --> PodMongo[Pod: mongo-0]
-        PodMongo -->|Mount Path /data/db| PVC[(Persistent Volume)]
+        ServiceMongo --> PodMongo["Pod mongo-0"]
+        PodMongo -->|"Mount /data/db"| PVC["Persistent Volume"]
     end
 ```
 
