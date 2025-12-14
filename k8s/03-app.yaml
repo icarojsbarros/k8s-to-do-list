@@ -1,0 +1,143 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: node-app
+  labels:
+    app: node-app
+spec:
+  replicas: 2
+
+  # ESTRATÉGIA DE DEPLOY (Alta Disponibilidade):
+  # Adotei uma estratégia de RollingUpdate calibrada para garantir Zero Downtime.
+  # 'maxUnavailable: 1' assegura que sempre haverá pelo menos uma réplica servindo tráfego.
+  # 'maxSurge: 1' permite escalar temporariamente acima do limite para agilizar a transição
+  # de versões, mantendo a performance estável durante o deploy.
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 1
+      maxSurge: 1
+
+  selector:
+    matchLabels:
+      app: node-app
+  template:
+    metadata:
+      labels:
+        app: node-app
+    spec:
+      # HARDENING DO POD (Princípio do Menor Privilégio):
+      # Configurei o Pod para rejeitar execução como root.
+      # Utilizo o UID 1000 (usuário 'node' da imagem) para mitigar riscos de escalada de
+      # privilégio caso o container seja comprometido.
+      securityContext:
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 2000
+        runAsNonRoot: true
+
+      # RESILIÊNCIA (Graceful Shutdown):
+      # Aumentei o tempo de tolerância para 30s. Isso permite que o Node.js
+      # termine de processar requisições em andamento e feche a conexão com o MongoDB
+      # limpa e adequadamente antes de receber o SIGKILL.
+      terminationGracePeriodSeconds: 30
+
+      containers:
+      - name: node-app
+        image: meu-app-node:v4
+        imagePullPolicy: Never
+        ports:
+        - containerPort: 3000
+
+        # HARDENING DO CONTAINER (Defesa em Profundidade):
+        # 1. allowPrivilegeEscalation: false -> Bloqueia processos filhos de ganharem mais permissões.
+        # 2. readOnlyRootFilesystem: true -> Torna o sistema de arquivos imutável.
+        #    Isso impede que atacantes baixem scripts maliciosos ou alterem binários da aplicação.
+        # 3. drop ALL -> Remove todas as capacidades do Linux, deixando apenas o estritamente necessário.
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop:
+              - ALL
+
+        # ARQUITETURA DE ARMAZENAMENTO:
+        # Devido à política de 'readOnlyRootFilesystem', montei um volume efêmero em memória
+        # para permitir que a aplicação escreva arquivos temporários estritamente necessários em /tmp.
+        volumeMounts:
+        - mountPath: /tmp
+          name: tmp-volume
+
+        resources:
+          requests:
+            memory: "64Mi"
+            cpu: "50m"
+          limits:
+            memory: "128Mi"
+            cpu: "200m"
+
+        # OBSERVABILIDADE E AUTO-RECUPERAÇÃO (Probes):
+        # StartupProbe: Adicionei para proteger aplicações com inicialização lenta (cold start).
+        # Evita que o Kubernetes mate o pod prematuramente enquanto ele ainda está negociando
+        # conexão com o banco de dados.
+        startupProbe:
+          httpGet:
+            path: /
+            port: 3000
+          failureThreshold: 30
+          periodSeconds: 2
+
+        # LivenessProbe: Monitora se a aplicação travou (deadlock). Se falhar, reinicia o pod.
+        livenessProbe:
+          httpGet:
+            path: /
+            port: 3000
+          initialDelaySeconds: 5
+          periodSeconds: 10
+          failureThreshold: 3
+
+        # ReadinessProbe: Garante que o tráfego só seja enviado quando a app estiver 100% pronta.
+        readinessProbe:
+          httpGet:
+            path: /
+            port: 3000
+          initialDelaySeconds: 5
+          periodSeconds: 5
+
+        env:
+          - name: DB_HOST
+            valueFrom:
+              configMapKeyRef:
+                name: app-config
+                key: DB_HOST
+          # INJEÇÃO DE CREDENCIAIS:
+          # Mapeio as credenciais sensíveis (User/Pass) diretamente do Secret Kubernetes
+          # para variáveis de ambiente, garantindo que dados sigilosos não fiquem hardcoded.
+          - name: DB_USER
+            valueFrom:
+              secretKeyRef:
+                name: app-secret
+                key: DB_USER
+          - name: DB_PASS
+            valueFrom:
+              secretKeyRef:
+                name: app-secret
+                key: DB_PASS
+
+      volumes:
+      - name: tmp-volume
+        emptyDir: {}
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: node-app-service
+spec:
+  type: NodePort
+  selector:
+    app: node-app
+  ports:
+    - port: 80
+      targetPort: 3000
+      nodePort: 30001

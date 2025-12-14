@@ -1,0 +1,20 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: app-config
+# ESTRATÉGIA DE OPERAÇÃO (Infraestrutura Imutável):
+# Optei por travar este ConfigMap como 'immutable: true' por dois motivos técnicos:
+# 1. Integridade: Previne o "Configuration Drift" (desvio de configuração), garantindo que
+#    ninguém altere parâmetros em produção sem passar pelo processo formal de deploy.
+# 2. Performance do Control Plane: Ao declarar imutabilidade, o Kubelet para de vigiar
+#    ativamente este recurso por mudanças, reduzindo o overhead na API do Kubernetes.
+immutable: true
+data:
+  # ARQUITETURA (12-Factor App):
+  # Desacoplei totalmente os parâmetros de infraestrutura do código-fonte.
+  # Isso permite promover a mesma imagem Docker entre ambientes (Dev -> Hml -> Prod)
+  # alterando apenas este ConfigMap, sem necessidade de rebuild.
+
+  DB_HOST: "mongo-service" # Utilizo o nome do Service para Service Discovery interno
+  DB_PORT: "27017"         # Evito 'Magic Numbers' hardcoded na aplicação
+  DB_NAME: "admin"         # Parametrização do contexto do banco de dados

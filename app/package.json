@@ -1,0 +1,31 @@
+{
+    "name": "k8s-todo-app",
+    "version": "1.0.0",
+    "description": "Microsserviço Stateless focado em observabilidade e resiliência, otimizado para execução em Containers e orquestração via Kubernetes (12-Factor App).",
+    "main": "server.js",
+    "private": true,
+    "author": "Ícaro Barros <icarojsbarros@gmail.com>",
+    "license": "MIT",
+    "engines": {
+        "node": ">=18.0.0",
+        "npm": ">=8.0.0"
+    },
+    "scripts": {
+        "start": "node server.js",
+        "dev": "node --watch server.js",
+        "test": "echo \"Error: no test specified\" && exit 1"
+    },
+    "keywords": [
+        "kubernetes",
+        "docker",
+        "devops",
+        "sre",
+        "microservices",
+        "mongodb",
+        "nodejs"
+    ],
+    "dependencies": {
+        "express": "^4.19.2",
+        "mongoose": "^7.6.3"
+    }
+}

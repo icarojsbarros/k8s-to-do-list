@@ -1,0 +1,119 @@
+# ARQUITETURA DE DADOS (Stateful Workload):
+# Optei por utilizar StatefulSet em vez de Deployment.
+# Como o MongoDB requer persistência de dados e identidade de rede estável (ex: mongo-0),
+# o StatefulSet é a primitiva correta do Kubernetes para garantir a ordem de start/stop
+# e a vinculação correta entre o Pod e seu disco persistente (PVC).
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: mongo
+spec:
+  serviceName: "mongo-service" # Necessário para gerar os DNS records estáveis (mongo-0.mongo-service)
+  replicas: 1
+  selector:
+    matchLabels:
+      app: mongo
+  template:
+    metadata:
+      labels:
+        app: mongo
+    spec:
+      # HARDENING E GESTÃO DE ACESSO:
+      # Configurei o contexto de segurança para rodar estritamente como não-root (Best Practice).
+      # O 'fsGroup: 999' é crucial aqui: ele garante que o Kubernetes ajuste as permissões
+      # do volume montado para que o usuário do Mongo (999) consiga escrever nele,
+      # prevenindo o erro clássico de 'Permission Denied' em volumes persistentes.
+      securityContext:
+        fsGroup: 999
+        runAsNonRoot: true
+        runAsUser: 999
+
+      containers:
+      - name: mongo
+        image: mongo:6.0
+
+        # GESTÃO DE CAPACIDADE (Capacity Planning):
+        # Bancos de dados são sensíveis à latência de memória.
+        # Defini Requests garantidos para assegurar QoS (Quality of Service) e Limits
+        # para evitar que o Mongo consuma toda a RAM do Node, o que causaria Eviction ou OOM Kill.
+        resources:
+          requests:
+            memory: "128Mi"
+            cpu: "100m"
+          limits:
+            memory: "256Mi"
+            cpu: "300m"
+
+        # ESTRATÉGIA DE RESILIÊNCIA (Self-Healing Otimizado):
+        # StartupProbe: Adicionei para dar um "grace period" na inicialização.
+        # O banco precisa carregar índices do disco antes de estar operante.
+        startupProbe:
+          tcpSocket:
+            port: 27017
+          failureThreshold: 30
+          periodSeconds: 2
+
+        livenessProbe:
+          tcpSocket:
+            port: 27017
+          initialDelaySeconds: 5
+          periodSeconds: 15
+
+        # CORREÇÃO DE PERFORMANCE (Readiness Probe):
+        # Alterei a estratégia de 'exec' (mongosh ping) para 'tcpSocket'.
+        # O comando exec estava causando timeouts e falsos negativos devido à carga no container.
+        # O check TCP é mais leve e suficiente para validar se o processo está escutando.
+        readinessProbe:
+          tcpSocket:
+            port: 27017
+          initialDelaySeconds: 5
+          periodSeconds: 10
+
+        ports:
+        - containerPort: 27017
+          name: mongo
+
+        env:
+          - name: MONGO_INITDB_ROOT_USERNAME
+            valueFrom:
+              secretKeyRef:
+                name: app-secret
+                key: DB_USER
+          - name: MONGO_INITDB_ROOT_PASSWORD
+            valueFrom:
+              secretKeyRef:
+                name: app-secret
+                key: DB_PASS
+
+        volumeMounts:
+        - name: mongo-storage
+          mountPath: /data/db
+
+  # PROVISIONAMENTO DINÂMICO DE ARMAZENAMENTO:
+  # Utilizo volumeClaimTemplates para garantir que cada réplica do StatefulSet ganhe
+  # seu próprio PersistentVolume dedicado. Isso desacopla o ciclo de vida do dado
+  # do ciclo de vida do Pod.
+  volumeClaimTemplates:
+  - metadata:
+      name: mongo-storage
+    spec:
+      accessModes: [ "ReadWriteOnce" ]
+      resources:
+        requests:
+          storage: 1Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mongo-service
+spec:
+  selector:
+    app: mongo
+  ports:
+    - protocol: TCP
+      port: 27017
+      targetPort: 27017
+  # SEGURANÇA DE REDE:
+  # Mantive como ClusterIP (padrão) para restringir o acesso ao banco de dados
+  # apenas para aplicações dentro do cluster, reduzindo a superfície de ataque.
+  type: ClusterIP
